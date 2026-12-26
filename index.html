@@ -54,7 +54,7 @@
             cursor: pointer;
         }
         .btn-mic {
-            flex: 1;
+            flex: 1.2;
             background: #d93025;
             color: #fff;
         }
@@ -67,8 +67,15 @@
             50% { opacity: 0.7; }
             100% { opacity: 1; }
         }
+        .btn-copy {
+            background: #eef3f8;
+            color: #005a9e;
+            border: 1px solid #b6cde6;
+            padding: 14px 12px;
+            font-size: 16px;
+        }
         .btn-save {
-            flex: 1;
+            flex: 1.1;
             background: #2e7d32;
             color: #fff;
         }
@@ -87,7 +94,7 @@
         .eintrag {
             display: flex;
             align-items: flex-start;
-            gap: 12px;
+            gap: 10px;
             padding: 12px 0;
             border-bottom: 1px solid #eef1f5;
         }
@@ -119,12 +126,22 @@
             color: #777;
             margin-top: 3px;
         }
+        .item-actions {
+            display: flex;
+            gap: 6px;
+            flex-shrink: 0;
+        }
+        .btn-item-copy {
+            background: #eef3f8;
+            color: #005a9e;
+            padding: 8px 10px;
+            font-size: 15px;
+        }
         .btn-del {
             background: #f3f4f6;
             color: #b91c1c;
             padding: 8px 12px;
             font-size: 16px;
-            flex-shrink: 0;
         }
         .btn-clear {
             width: 100%;
@@ -145,12 +162,15 @@
 <body>
 
 <div class="card">
-    <h2>Sprachnotiz aufnehmen!</h2>
+    <h2>Sprachnotiz aufnehmen</h2>
     <textarea id="eingabe" placeholder="Auf Sprechen tippen – danach hast du 10 Sek. Zeit oder drückst Speichern..."></textarea>
 
     <div class="btn-row">
         <button id="micBtn" class="btn-mic" type="button" onclick="toggleAufnahme()">
             🎤 Sprechen
+        </button>
+        <button class="btn-copy" type="button" onclick="eingabeKopieren()">
+            📋 Kopieren
         </button>
         <button class="btn-save" type="button" onclick="speichern()">
             ＋ Speichern
@@ -206,6 +226,54 @@
                     `Speichert automatisch in ${restSekunden} Sek. (oder sofort auf Speichern tippen)`;
             }
         }, 1000);
+    }
+
+    async function textInZwischenablage(text) {
+        if (navigator.clipboard && window.isSecureContext) {
+            try {
+                await navigator.clipboard.writeText(text);
+                return true;
+            } catch (_) {
+                // Fallback unten nutzen
+            }
+        }
+        const temp = document.createElement("textarea");
+        temp.value = text;
+        temp.setAttribute("readonly", "");
+        temp.style.position = "fixed";
+        temp.style.opacity = "0";
+        document.body.appendChild(temp);
+        temp.select();
+        let ok = false;
+        try {
+            ok = document.execCommand("copy");
+        } catch (_) {
+            ok = false;
+        }
+        document.body.removeChild(temp);
+        return ok;
+    }
+
+    async function eingabeKopieren() {
+        const text = document.getElementById("eingabe").value.trim();
+        if (!text) {
+            document.getElementById("status").textContent = "Kein Text zum Kopieren vorhanden.";
+            return;
+        }
+        timerStoppen();
+        const ok = await textInZwischenablage(text);
+        document.getElementById("status").textContent = ok
+            ? "Text kopiert (Auto-Speichern pausiert)."
+            : "Kopieren fehlgeschlagen – bitte manuell markieren.";
+    }
+
+    async function eintragKopieren(id) {
+        const n = notizen.find(item => item.id === id);
+        if (!n) return;
+        const ok = await textInZwischenablage(n.text);
+        document.getElementById("status").textContent = ok
+            ? "Notiz in die Zwischenablage kopiert."
+            : "Kopieren fehlgeschlagen.";
     }
 
     function initSpeech() {
@@ -328,7 +396,10 @@
                     ${escapeHtml(n.text)}
                     <span class="datum">${n.zeit}</span>
                 </div>
-                <button class="btn-del" type="button" onclick="loeschen(${n.id})" aria-label="Löschen">✕</button>
+                <div class="item-actions">
+                    <button class="btn-item-copy" type="button" onclick="eintragKopieren(${n.id})" aria-label="Kopieren">📋</button>
+                    <button class="btn-del" type="button" onclick="loeschen(${n.id})" aria-label="Löschen">✕</button>
+                </div>
             </li>
         `).join("");
     }
@@ -341,7 +412,6 @@
             .replace(/"/g, "&quot;");
     }
 
-    // Beim manuellen Tippen den Timer pausieren, damit nichts mitten im Satz gespeichert wird
     document.getElementById("eingabe").addEventListener("input", () => {
         if (autoSaveTimer) {
             timerStoppen();
