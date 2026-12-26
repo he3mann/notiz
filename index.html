@@ -113,6 +113,7 @@
             line-height: 1.3;
             word-break: break-word;
             cursor: pointer;
+            white-space: pre-wrap;
         }
         .eintrag.erledigt .eintrag-text {
             text-decoration: line-through;
@@ -128,20 +129,26 @@
         }
         .item-actions {
             display: flex;
+            flex-direction: column;
             gap: 6px;
             flex-shrink: 0;
+            width: 40px;
         }
+        .btn-del,
         .btn-item-copy {
-            background: #eef3f8;
-            color: #005a9e;
-            padding: 8px 10px;
+            width: 100%;
+            padding: 6px 0;
             font-size: 15px;
+            line-height: 1;
+            border-radius: 8px;
         }
         .btn-del {
             background: #f3f4f6;
             color: #b91c1c;
-            padding: 8px 12px;
-            font-size: 16px;
+        }
+        .btn-item-copy {
+            background: #eef3f8;
+            color: #005a9e;
         }
         .btn-clear {
             width: 100%;
@@ -163,7 +170,7 @@
 
 <div class="card">
     <h2>Sprachnotiz aufnehmen</h2>
-    <textarea id="eingabe" placeholder="Auf Sprechen tippen – danach hast du 10 Sek. Zeit oder drückst Speichern..."></textarea>
+    <textarea id="eingabe" placeholder="Auf Sprechen tippen – Satzzeichen wie „Komma“, „Punkt“, „Fragezeichen“ werden umgewandelt..."></textarea>
 
     <div class="btn-row">
         <button id="micBtn" class="btn-mic" type="button" onclick="toggleAufnahme()">
@@ -199,6 +206,34 @@
     let basisText = "";
     let autoSaveTimer = null;
     let restSekunden = 0;
+
+    function satzzeichenUmwandeln(text) {
+        let t = text;
+        // Gesprochene Befehle ersetzen
+        t = t.replace(/\b(neue zeile|absatz)\b/gi, "\n");
+        t = t.replace(/\b(fragezeichen)\b/gi, "?");
+        t = t.replace(/\b(ausrufezeichen|rufzeichen)\b/gi, "!");
+        t = t.replace(/\b(doppelpunkt)\b/gi, ":");
+        t = t.replace(/\b(semikolon|strichpunkt)\b/gi, ";");
+        t = t.replace(/\b(gedankenstrich)\b/gi, " – ");
+        t = t.replace(/\b(bindestrich)\b/gi, "-");
+        t = t.replace(/\b(komma|beistrich)\b/gi, ",");
+        t = t.replace(/\b(punkt)\b/gi, ".");
+
+        // Überflüssige Leerzeichen vor Satzzeichen entfernen
+        t = t.replace(/\s+([,.!?;:])/g, "$1");
+        // Leerzeichen nach Zeilenumbruch sauber halten
+        t = t.replace(/\n\s+/g, "\n").replace(/\s+\n/g, "\n");
+        // Nach Satzende (. ! ?) das nächste Wort großschreiben
+        t = t.replace(/([.!?]\s+)([a-zäöüß])/g, (_, p1, p2) => p1 + p2.toUpperCase());
+        return t.trim();
+    }
+
+    function ersterBuchstabeGross(text) {
+        const t = text.trim();
+        if (!t) return "";
+        return t.charAt(0).toUpperCase() + t.slice(1);
+    }
 
     function timerStoppen() {
         if (autoSaveTimer) {
@@ -300,9 +335,13 @@
         };
 
         recognition.onresult = (event) => {
-            const neu = event.results[event.results.length - 1][0].transcript.trim();
-            if (!neu) return;
-            document.getElementById("eingabe").value = basisText ? `${basisText} ${neu}` : neu;
+            const roh = event.results[event.results.length - 1][0].transcript.trim();
+            if (!roh) return;
+            const neu = satzzeichenUmwandeln(roh);
+            const kombiniert = basisText ? `${basisText} ${neu}` : neu;
+            document.getElementById("eingabe").value = ersterBuchstabeGross(
+                kombiniert.replace(/\s+([,.!?;:])/g, "$1")
+            );
         };
 
         recognition.onerror = (event) => {
@@ -340,7 +379,7 @@
     function speichern(meldung = "Gespeichert.") {
         timerStoppen();
         const feld = document.getElementById("eingabe");
-        const text = feld.value.trim();
+        const text = ersterBuchstabeGross(feld.value);
         if (!text) {
             document.getElementById("status").textContent = "Bitte zuerst sprechen oder etwas eingeben.";
             return;
@@ -397,8 +436,8 @@
                     <span class="datum">${n.zeit}</span>
                 </div>
                 <div class="item-actions">
-                    <button class="btn-item-copy" type="button" onclick="eintragKopieren(${n.id})" aria-label="Kopieren">📋</button>
                     <button class="btn-del" type="button" onclick="loeschen(${n.id})" aria-label="Löschen">✕</button>
+                    <button class="btn-item-copy" type="button" onclick="eintragKopieren(${n.id})" aria-label="Kopieren">📋</button>
                 </div>
             </li>
         `).join("");
