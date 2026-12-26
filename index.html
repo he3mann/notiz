@@ -75,7 +75,8 @@
         #status {
             margin-top: 10px;
             font-size: 14px;
-            color: #555;
+            font-weight: 600;
+            color: #444;
             min-height: 20px;
         }
         .liste {
@@ -145,7 +146,7 @@
 
 <div class="card">
     <h2>Sprachnotiz aufnehmen</h2>
-    <textarea id="eingabe" placeholder="Auf Mikrofon tippen und sprechen – oder einfach tippen..."></textarea>
+    <textarea id="eingabe" placeholder="Auf Sprechen tippen – danach hast du 10 Sek. Zeit oder drückst Speichern..."></textarea>
 
     <div class="btn-row">
         <button id="micBtn" class="btn-mic" type="button" onclick="toggleAufnahme()">
@@ -168,12 +169,44 @@
 
 <script>
     const STORAGE_KEY = "meine_sprachnotizen_v1";
+    const AUTO_SAVE_SEKUNDEN = 10;
+
     let notizen = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
 
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     let recognition = null;
     let laeuft = false;
     let basisText = "";
+    let autoSaveTimer = null;
+    let restSekunden = 0;
+
+    function timerStoppen() {
+        if (autoSaveTimer) {
+            clearInterval(autoSaveTimer);
+            autoSaveTimer = null;
+        }
+    }
+
+    function autoSaveStarten() {
+        timerStoppen();
+        const text = document.getElementById("eingabe").value.trim();
+        if (!text) return;
+
+        restSekunden = AUTO_SAVE_SEKUNDEN;
+        document.getElementById("status").textContent =
+            `Speichert automatisch in ${restSekunden} Sek. (oder sofort auf Speichern tippen)`;
+
+        autoSaveTimer = setInterval(() => {
+            restSekunden--;
+            if (restSekunden <= 0) {
+                timerStoppen();
+                speichern("Automatisch gespeichert.");
+            } else {
+                document.getElementById("status").textContent =
+                    `Speichert automatisch in ${restSekunden} Sek. (oder sofort auf Speichern tippen)`;
+            }
+        }, 1000);
+    }
 
     function initSpeech() {
         if (!SpeechRecognition) {
@@ -185,10 +218,11 @@
 
         recognition = new SpeechRecognition();
         recognition.lang = "de-AT";
-        recognition.continuous = true;
-        recognition.interimResults = true;
+        recognition.continuous = false;
+        recognition.interimResults = false;
 
         recognition.onstart = () => {
+            timerStoppen();
             laeuft = true;
             basisText = document.getElementById("eingabe").value.trim();
             const btn = document.getElementById("micBtn");
@@ -198,20 +232,9 @@
         };
 
         recognition.onresult = (event) => {
-            let finalText = "";
-            let interimText = "";
-
-            for (let i = 0; i < event.results.length; i++) {
-                const t = event.results[i][0].transcript;
-                if (event.results[i].isFinal) {
-                    finalText += t + " ";
-                } else {
-                    interimText += t;
-                }
-            }
-
-            const kombiniert = (basisText ? basisText + " " : "") + finalText + interimText;
-            document.getElementById("eingabe").value = kombiniert.trim();
+            const neu = event.results[event.results.length - 1][0].transcript.trim();
+            if (!neu) return;
+            document.getElementById("eingabe").value = basisText ? `${basisText} ${neu}` : neu;
         };
 
         recognition.onerror = (event) => {
@@ -223,7 +246,12 @@
             const btn = document.getElementById("micBtn");
             btn.classList.remove("aktiv");
             btn.textContent = "🎤 Sprechen";
-            document.getElementById("status").textContent = "Aufnahme beendet.";
+
+            if (document.getElementById("eingabe").value.trim()) {
+                autoSaveStarten();
+            } else {
+                document.getElementById("status").textContent = "Aufnahme beendet.";
+            }
         };
     }
 
@@ -232,6 +260,7 @@
         if (laeuft) {
             recognition.stop();
         } else {
+            timerStoppen();
             recognition.start();
         }
     }
@@ -240,7 +269,8 @@
         localStorage.setItem(STORAGE_KEY, JSON.stringify(notizen));
     }
 
-    function speichern() {
+    function speichern(meldung = "Gespeichert.") {
+        timerStoppen();
         const feld = document.getElementById("eingabe");
         const text = feld.value.trim();
         if (!text) {
@@ -260,7 +290,7 @@
 
         sichern();
         feld.value = "";
-        document.getElementById("status").textContent = "Gespeichert.";
+        document.getElementById("status").textContent = meldung;
         rendern();
     }
 
@@ -310,6 +340,14 @@
             .replace(/>/g, "&gt;")
             .replace(/"/g, "&quot;");
     }
+
+    // Beim manuellen Tippen den Timer pausieren, damit nichts mitten im Satz gespeichert wird
+    document.getElementById("eingabe").addEventListener("input", () => {
+        if (autoSaveTimer) {
+            timerStoppen();
+            document.getElementById("status").textContent = "Timer pausiert – tippe zum Speichern auf ＋ Speichern.";
+        }
+    });
 
     initSpeech();
     rendern();
