@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sprachnotizen</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            background: #f4f6f8;
+            margin: 0;
+            padding: 16px;
+            color: #111;
+        }
+        .card {
+            background: #fff;
+            padding: 20px;
+            border-radius: 14px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.08);
+            max-width: 480px;
+            margin: 0 auto 14px;
+            box-sizing: border-box;
+        }
+        h2 { margin: 0 0 12px; font-size: 22px; }
+        textarea {
+            width: 100%;
+            box-sizing: border-box;
+            min-height: 110px;
+            padding: 14px;
+            border: 1px solid #ccc;
+            border-radius: 10px;
+            font-family: inherit;
+            font-size: 20px;
+            font-weight: 700;
+            line-height: 1.35;
+            resize: vertical;
+        }
+        textarea::placeholder {
+            font-weight: 400;
+            font-size: 16px;
+        }
+        .btn-row {
+            display: flex;
+            gap: 10px;
+            margin-top: 12px;
+        }
+        button {
+            border: 0;
+            border-radius: 10px;
+            padding: 14px;
+            font-size: 17px;
+            font-weight: 700;
+            font-family: inherit;
+            cursor: pointer;
+        }
+        .btn-mic {
+            flex: 1;
+            background: #d93025;
+            color: #fff;
+        }
+        .btn-mic.aktiv {
+            background: #a50e0e;
+            animation: pulse 1.2s infinite;
+        }
+        @keyframes pulse {
+            0% { opacity: 1; }
+            50% { opacity: 0.7; }
+            100% { opacity: 1; }
+        }
+        .btn-save {
+            flex: 1;
+            background: #2e7d32;
+            color: #fff;
+        }
+        #status {
+            margin-top: 10px;
+            font-size: 14px;
+            color: #555;
+            min-height: 20px;
+        }
+        .liste {
+            list-style: none;
+            padding: 0;
+            margin: 0;
+        }
+        .eintrag {
+            display: flex;
+            align-items: flex-start;
+            gap: 12px;
+            padding: 12px 0;
+            border-bottom: 1px solid #eef1f5;
+        }
+        .eintrag:last-child { border-bottom: 0; }
+        .eintrag input[type="checkbox"] {
+            width: 24px;
+            height: 24px;
+            margin-top: 2px;
+            cursor: pointer;
+            flex-shrink: 0;
+        }
+        .eintrag-text {
+            flex: 1;
+            font-size: 19px;
+            font-weight: 700;
+            line-height: 1.3;
+            word-break: break-word;
+            cursor: pointer;
+        }
+        .eintrag.erledigt .eintrag-text {
+            text-decoration: line-through;
+            color: #888;
+            font-weight: 400;
+        }
+        .datum {
+            display: block;
+            font-size: 12px;
+            font-weight: 400;
+            color: #777;
+            margin-top: 3px;
+        }
+        .btn-del {
+            background: #f3f4f6;
+            color: #b91c1c;
+            padding: 8px 12px;
+            font-size: 16px;
+            flex-shrink: 0;
+        }
+        .btn-clear {
+            width: 100%;
+            margin-top: 12px;
+            background: #eef1f5;
+            color: #333;
+            font-size: 15px;
+            padding: 11px;
+        }
+        .leer {
+            color: #777;
+            font-size: 15px;
+            text-align: center;
+            padding: 12px 0;
+        }
+    </style>
+</head>
+<body>
+
+<div class="card">
+    <h2>Sprachnotiz aufnehmen</h2>
+    <textarea id="eingabe" placeholder="Auf Mikrofon tippen und sprechen – oder einfach tippen..."></textarea>
+
+    <div class="btn-row">
+        <button id="micBtn" class="btn-mic" type="button" onclick="toggleAufnahme()">
+            🎤 Sprechen
+        </button>
+        <button class="btn-save" type="button" onclick="speichern()">
+            ＋ Speichern
+        </button>
+    </div>
+    <div id="status"></div>
+</div>
+
+<div class="card">
+    <h2>Gespeicherte Notizen</h2>
+    <ul id="liste" class="liste"></ul>
+    <button type="button" class="btn-clear" onclick="erledigteLoeschen()">
+        Abgehakte löschen
+    </button>
+</div>
+
+<script>
+    const STORAGE_KEY = "meine_sprachnotizen_v1";
+    let notizen = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
+
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    let recognition = null;
+    let laeuft = false;
+    let basisText = "";
+
+    function initSpeech() {
+        if (!SpeechRecognition) {
+            document.getElementById("status").textContent =
+                "Spracherkennung wird in diesem Browser nicht unterstützt (nutze Chrome oder Safari).";
+            document.getElementById("micBtn").disabled = true;
+            return;
+        }
+
+        recognition = new SpeechRecognition();
+        recognition.lang = "de-AT";
+        recognition.continuous = true;
+        recognition.interimResults = true;
+
+        recognition.onstart = () => {
+            laeuft = true;
+            basisText = document.getElementById("eingabe").value.trim();
+            const btn = document.getElementById("micBtn");
+            btn.classList.add("aktiv");
+            btn.textContent = "⏹ Stopp";
+            document.getElementById("status").textContent = "Höre zu...";
+        };
+
+        recognition.onresult = (event) => {
+            let finalText = "";
+            let interimText = "";
+
+            for (let i = 0; i < event.results.length; i++) {
+                const t = event.results[i][0].transcript;
+                if (event.results[i].isFinal) {
+                    finalText += t + " ";
+                } else {
+                    interimText += t;
+                }
+            }
+
+            const kombiniert = (basisText ? basisText + " " : "") + finalText + interimText;
+            document.getElementById("eingabe").value = kombiniert.trim();
+        };
+
+        recognition.onerror = (event) => {
+            document.getElementById("status").textContent = "Fehler: " + event.error;
+        };
+
+        recognition.onend = () => {
+            laeuft = false;
+            const btn = document.getElementById("micBtn");
+            btn.classList.remove("aktiv");
+            btn.textContent = "🎤 Sprechen";
+            document.getElementById("status").textContent = "Aufnahme beendet.";
+        };
+    }
+
+    function toggleAufnahme() {
+        if (!recognition) return;
+        if (laeuft) {
+            recognition.stop();
+        } else {
+            recognition.start();
+        }
+    }
+
+    function sichern() {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(notizen));
+    }
+
+    function speichern() {
+        const feld = document.getElementById("eingabe");
+        const text = feld.value.trim();
+        if (!text) {
+            document.getElementById("status").textContent = "Bitte zuerst sprechen oder etwas eingeben.";
+            return;
+        }
+        if (laeuft && recognition) recognition.stop();
+
+        notizen.unshift({
+            id: Date.now(),
+            text,
+            done: false,
+            zeit: new Date().toLocaleString("de-AT", {
+                day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit"
+            })
+        });
+
+        sichern();
+        feld.value = "";
+        document.getElementById("status").textContent = "Gespeichert.";
+        rendern();
+    }
+
+    function toggleErledigt(id) {
+        const n = notizen.find(item => item.id === id);
+        if (!n) return;
+        n.done = !n.done;
+        sichern();
+        rendern();
+    }
+
+    function loeschen(id) {
+        notizen = notizen.filter(item => item.id !== id);
+        sichern();
+        rendern();
+    }
+
+    function erledigteLoeschen() {
+        notizen = notizen.filter(item => !item.done);
+        sichern();
+        rendern();
+    }
+
+    function rendern() {
+        const ul = document.getElementById("liste");
+        if (notizen.length === 0) {
+            ul.innerHTML = `<li class="leer">Noch keine Notizen gespeichert.</li>`;
+            return;
+        }
+
+        ul.innerHTML = notizen.map(n => `
+            <li class="eintrag ${n.done ? "erledigt" : ""}">
+                <input type="checkbox" ${n.done ? "checked" : ""} onchange="toggleErledigt(${n.id})">
+                <div class="eintrag-text" onclick="toggleErledigt(${n.id})">
+                    ${escapeHtml(n.text)}
+                    <span class="datum">${n.zeit}</span>
+                </div>
+                <button class="btn-del" type="button" onclick="loeschen(${n.id})" aria-label="Löschen">✕</button>
+            </li>
+        `).join("");
+    }
+
+    function escapeHtml(str) {
+        return str
+            .replace(/&/g, "&amp;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;")
+            .replace(/"/g, "&quot;");
+    }
+
+    initSpeech();
+    rendern();
+</script>
+
+</body>
+</html>
